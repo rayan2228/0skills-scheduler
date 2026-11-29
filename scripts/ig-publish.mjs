@@ -60,14 +60,25 @@ async function publish(item, {dryRun}) {
   try {
     const params = {media_type: 'REELS', upload_type: 'resumable', caption: item.caption, share_to_feed: 'true'};
     if (cover) params.cover_url = cover.url;
-    const c = await graph('POST', `${CFG.ig_user_id}/media`, params);
-    log('2/5 container created');
-    const up = await fetch(c.uri || `https://rupload.facebook.com/ig-api-upload/${CFG.graph_version}/${c.id}`, {
-      method: 'POST', body: bytes,
-      headers: {Authorization: `OAuth ${TOKEN}`, offset: '0', file_size: String(bytes.length)},
-    });
-    const uj = await up.json().catch(() => ({}));
-    if (!up.ok || uj.success === false || uj.error) throw new Error('video upload: ' + JSON.stringify(uj).slice(0, 300));
+    // Instagram's rupload answers ProcessingFailedError intermittently for valid files; the same upload
+    // into the same container usually succeeds on a retry. 5 tries per container, then one fresh container.
+    let c, lastErr = '';
+    for (let round = 1; round <= 2 && !c?.ok; round++) {
+      c = await graph('POST', `${CFG.ig_user_id}/media`, params);
+      log(`2/5 container created${round > 1 ? ' (fresh one)' : ''}`);
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        const up = await fetch(c.uri || `https://rupload.facebook.com/ig-api-upload/${CFG.graph_version}/${c.id}`, {
+          method: 'POST', body: bytes,
+          headers: {Authorization: `OAuth ${TOKEN}`, offset: '0', file_size: String(bytes.length), 'Content-Type': 'application/octet-stream'},
+        });
+        const uj = await up.json().catch(() => ({}));
+        if (up.ok && uj.success !== false && !uj.error && !uj.debug_info) { c.ok = true; break; }
+        lastErr = `HTTP ${up.status} ${JSON.stringify(uj).slice(0, 200)}`;
+        log(`   upload try ${attempt}/5 refused: ${lastErr}`);
+        await sleep(5000 * attempt);
+      }
+    }
+    if (!c.ok) throw new Error('video upload: ' + lastErr);
     log(`3/5 uploaded ${(bytes.length / 1e6).toFixed(1)} MB`);
     let status = '';
     for (let i = 0; i < 40; i++) {           // up to ~10 min of processing

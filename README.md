@@ -10,6 +10,14 @@ Schedules Instagram Reels for **@000skills** (linked to the 0Skills Facebook Pag
    - writes `posted/<slug>.json` (permalink) and deletes the `media/<slug>` branch. An item with a `posted/` file is never posted again.
 3. A failed run → GitHub emails you; the item stays queued and is retried by the next start within 6 h of its time.
 
+## Video format
+Instagram rejects uploads outside its Reels spec. `video.mp4` on each media branch is an Instagram-safe copy made with:
+```
+ffmpeg -i final.mp4 -c:v libx264 -preset veryfast -profile:v high -level 4.0 -pix_fmt yuv420p -r 30 -g 60 -keyint_min 60 -sc_threshold 0 \
+  -b:v 2500k -maxrate 2500k -bufsize 5000k -c:a aac -b:a 128k -ar 48000 -ac 2 -movflags +faststart video.mp4
+```
+(audio ≤128 kbps / 48 kHz, fixed 2 s keyframes, steady bitrate, ~50 MB for 2:45). Uploads are retried 5× per container, then once more into a fresh container, because Instagram refuses valid files intermittently.
+
 ## Manual runs (Actions → Instagram Reels → Run workflow)
 - `check` + slug: dry run — uploads and lets Instagram process the video, **does not publish**.
 - `now` + slug: publish immediately.
