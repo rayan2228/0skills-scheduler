@@ -1,0 +1,6 @@
+{
+  "slug": "42-open-file-delete",
+  "at": "2026-12-04T20:00:00+06:00",
+  "caption": "Windows বলে \"file is open\". Linux চুপচাপ delete করে দেয়, কোনো error নেই। পার্থক্যটা একটা design idea।\n\nUnix-এ delete মানে file-এর নাম সরানো। Data থাকে যতক্ষণ কেউ file-টা খুলে রেখেছে, শেষ program close করলে মুছে যায়। ফলে delete fail করে না, পড়তে থাকা program-ও fail করে না।\n\nError handling-এর এই idea-র নাম \"define errors out of existence\" — A Philosophy of Software Design, Ep 2/3.\n\nতোমার code-এ এমন একটা error কী, যেটা define করেই বাদ দেওয়া যেত? Comment-এ জানাও।\n\n#SoftwareDesign #ErrorHandling #Linux #Programming #BanglaTech",
+  "branch": "media/42-open-file-delete"
+}
