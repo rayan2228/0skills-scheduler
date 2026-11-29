@@ -1,2 +1,22 @@
 # 0skills-scheduler
-Scheduled Instagram Reels for 0Skills (GitHub Action)
+
+Schedules Instagram Reels for **@000skills** (linked to the 0Skills Facebook Page), because Instagram's API can only publish *now*. GitHub Actions starts before 20:00 Dhaka, waits until each video's exact time and publishes it.
+
+## How a post flows
+1. Claude (from the `claude-videos` pipeline) creates release `ig-<slug>` with `video.mp4` + `cover.png` and commits `queue/<slug>.json` (`slug`, `at`, `caption`, `release`).
+2. `.github/workflows/instagram.yml` runs daily at 19:15 and 19:40 Dhaka → `scripts/ig-publish.mjs due`:
+   - cover → parked as an unpublished Page photo to get a public URL (deleted after)
+   - Reel container (resumable upload, `share_to_feed=true`) → wait until `FINISHED` → `media_publish`
+   - writes `posted/<slug>.json` (permalink) and deletes the release. An item with a `posted/` file is never posted again.
+3. A failed run → GitHub emails you; the item stays queued and is retried by the next start within 6 h of its time.
+
+## Manual runs (Actions → Instagram Reels → Run workflow)
+- `check` + slug: dry run — uploads and lets Instagram process the video, **does not publish**.
+- `now` + slug: publish immediately.
+- `due`: same as the schedule.
+
+## Secrets
+- `IG_TOKEN`: the never-expiring 0Skills **Page** token (permissions incl. `instagram_basic`, `instagram_content_publish`, `pages_manage_posts`). Made by `ig-setup.command` in `claude-videos`.
+
+## Cancel a scheduled post
+Delete `queue/<slug>.json` (and the `ig-<slug>` release) before its time.

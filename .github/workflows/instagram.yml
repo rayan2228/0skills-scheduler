@@ -1,0 +1,41 @@
+name: Instagram Reels
+# Posts queued Reels to @000skills at their exact time (queue/<slug>.json "at").
+# Two daily starts before the 20:00 Dhaka slot (GitHub cron can run late); the job waits
+# until the exact minute. concurrency + posted/<slug>.json stop double posts.
+on:
+  schedule:
+    - cron: '15 13 * * *'   # 19:15 Dhaka
+    - cron: '40 13 * * *'   # 19:40 Dhaka (backup start)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'due = post what is due · check = dry run (no publish) · now = publish immediately'
+        type: choice
+        options: [check, due, now]
+        default: check
+      slug:
+        description: 'queue item for check/now, e.g. 62-tactical-tornado'
+        required: false
+concurrency:
+  group: instagram
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ig-publish.mjs "${{ inputs.mode || 'due' }}" "${{ inputs.slug }}"
+      - name: Record posted items
+        if: always()
+        run: |
+          git config user.name "0skills-scheduler"
+          git config user.email "actions@users.noreply.github.com"
+          git add posted || true
+          git diff --cached --quiet || (git commit -m "posted: $(ls posted | tr '\n' ' ')" && git push)
