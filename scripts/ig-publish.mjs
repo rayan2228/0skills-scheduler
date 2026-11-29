@@ -31,55 +31,24 @@ async function graph(method, path, params = {}, body) {
   return j;
 }
 
-function fetchAssets(item) {
-  fs.rmSync('work', {recursive: true, force: true}); fs.mkdirSync('work');
-  execFileSync('git', ['fetch', '--depth', '1', 'origin', item.branch], {stdio: 'inherit'});
-  for (const f of ['video.mp4', 'cover.png']) fs.writeFileSync(`work/${f}`, execFileSync('git', ['show', `FETCH_HEAD:${f}`], {maxBuffer: 300e6}));
-}
-
-// Instagram only accepts a cover as a public URL: park the PNG as an UNPUBLISHED Page photo,
-// use its CDN link, and delete it afterwards.
-async function coverUrl() {
-  const form = new FormData();
-  form.append('source', new Blob([fs.readFileSync('work/cover.png')], {type: 'image/png'}), 'cover.png');
-  form.append('published', 'false');
-  form.append('access_token', TOKEN);
-  const r = await fetch(`${G}/${CFG.page_id}/photos`, {method: 'POST', body: form});
-  const j = await r.json();
-  if (j.error) throw new Error('cover upload: ' + j.error.message);
-  const {images} = await graph('GET', j.id, {fields: 'images'});
-  return {photoId: j.id, url: images.sort((a, b) => b.width - a.width)[0].source};
+// Instagram fetches the video and cover itself from public URLs (the repo is public; the media branch
+// is deleted after posting). Direct (resumable) uploads with a Page token are refused by Instagram.
+const REPO = process.env.GITHUB_REPOSITORY || 'rayan2228/0skills-scheduler';
+const rawUrl = (item, f) => `https://raw.githubusercontent.com/${REPO}/refs/heads/${item.branch}/${f}`;
+async function assertReachable(url) {
+  const r = await fetch(url, {method: 'HEAD'});
+  if (!r.ok) throw new Error(`not publicly reachable (${r.status}): ${url}`);
+  return Number(r.headers.get('content-length') || 0);
 }
 
 async function publish(item, {dryRun}) {
   log(`== ${item.slug}${dryRun ? ' (CHECK, will not publish)' : ''}`);
-  fetchAssets(item);
-  const bytes = fs.readFileSync('work/video.mp4');
-  const cover = await coverUrl().catch((e) => { log('cover NOT set: ' + e.message); return null; });
-  if (cover) log('1/5 cover parked');
-  try {
-    const params = {media_type: 'REELS', upload_type: 'resumable', caption: item.caption, share_to_feed: 'true'};
-    if (cover) params.cover_url = cover.url;
-    // Instagram's rupload answers ProcessingFailedError intermittently for valid files; the same upload
-    // into the same container usually succeeds on a retry. 5 tries per container, then one fresh container.
-    let c, lastErr = '';
-    for (let round = 1; round <= 2 && !c?.ok; round++) {
-      c = await graph('POST', `${CFG.ig_user_id}/media`, params);
-      log(`2/5 container created${round > 1 ? ' (fresh one)' : ''}`);
-      for (let attempt = 1; attempt <= 5; attempt++) {
-        const up = await fetch(c.uri || `https://rupload.facebook.com/ig-api-upload/${CFG.graph_version}/${c.id}`, {
-          method: 'POST', body: bytes,
-          headers: {Authorization: `OAuth ${TOKEN}`, offset: '0', file_size: String(bytes.length), 'Content-Type': 'application/octet-stream'},
-        });
-        const uj = await up.json().catch(() => ({}));
-        if (up.ok && uj.success !== false && !uj.error && !uj.debug_info) { c.ok = true; break; }
-        lastErr = `HTTP ${up.status} ${JSON.stringify(uj).slice(0, 200)}`;
-        log(`   upload try ${attempt}/5 refused: ${lastErr}`);
-        await sleep(5000 * attempt);
-      }
-    }
-    if (!c.ok) throw new Error('video upload: ' + lastErr);
-    log(`3/5 uploaded ${(bytes.length / 1e6).toFixed(1)} MB`);
+  const video = rawUrl(item, 'video.mp4'), cover = rawUrl(item, 'cover.png');
+  const size = await assertReachable(video); await assertReachable(cover);
+  log(`1/5 video (${(size / 1e6).toFixed(1)} MB) + cover reachable`);
+  {
+    const c = await graph('POST', `${CFG.ig_user_id}/media`, {media_type: 'REELS', video_url: video, cover_url: cover, caption: item.caption, share_to_feed: 'true'});
+    log('2/5 container created, 3/5 Instagram is fetching the video');
     let status = '';
     for (let i = 0; i < 40; i++) {           // up to ~10 min of processing
       ({status_code: status} = await graph('GET', c.id, {fields: 'status_code,status'}));
@@ -97,8 +66,6 @@ async function publish(item, {dryRun}) {
     fs.writeFileSync(`posted/${item.slug}.json`, JSON.stringify({slug: item.slug, media_id: p.id, permalink: m.permalink || null, posted_at: new Date().toISOString(), scheduled_for: item.at}, null, 2) + '\n');
     log(`5/5 ✓ PUBLISHED ${m.permalink || p.id}`);
     try { execFileSync('git', ['push', 'origin', '--delete', item.branch], {stdio: 'inherit'}); } catch {}
-  } finally {
-    if (cover) await graph('DELETE', cover.photoId).catch(() => {});
   }
 }
 
