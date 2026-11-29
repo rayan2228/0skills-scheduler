@@ -7,8 +7,9 @@
 //                                                 has processed it, but DO NOT publish
 //   node scripts/ig-publish.mjs now <slug>     → publish <slug> immediately
 //
-// queue/<slug>.json : {"slug","at":"2026-11-30T20:00:00+06:00","caption","release":"ig-<slug>"}
-//   release assets: video.mp4, cover.png (uploaded by Claude from the claude-videos folder)
+// queue/<slug>.json : {"slug","at":"2026-11-30T20:00:00+06:00","caption","branch":"media/<slug>"}
+//   branch media/<slug> holds video.mp4 + cover.png (pushed by Claude from the claude-videos folder);
+//   it is deleted after a successful publish.
 // posted/<slug>.json: written after a successful publish; an item with this file is never posted again.
 import fs from 'node:fs';
 import {execFileSync} from 'node:child_process';
@@ -32,8 +33,8 @@ async function graph(method, path, params = {}, body) {
 
 function fetchAssets(item) {
   fs.rmSync('work', {recursive: true, force: true}); fs.mkdirSync('work');
-  execFileSync('gh', ['release', 'download', item.release, '--dir', 'work', '--clobber'], {stdio: 'inherit'});
-  for (const f of ['video.mp4', 'cover.png']) if (!fs.existsSync(`work/${f}`)) throw new Error(`release ${item.release} has no ${f}`);
+  execFileSync('git', ['fetch', '--depth', '1', 'origin', item.branch], {stdio: 'inherit'});
+  for (const f of ['video.mp4', 'cover.png']) fs.writeFileSync(`work/${f}`, execFileSync('git', ['show', `FETCH_HEAD:${f}`], {maxBuffer: 300e6}));
 }
 
 // Instagram only accepts a cover as a public URL: park the PNG as an UNPUBLISHED Page photo,
@@ -84,7 +85,7 @@ async function publish(item, {dryRun}) {
     const m = await graph('GET', p.id, {fields: 'permalink'}).catch(() => ({}));
     fs.writeFileSync(`posted/${item.slug}.json`, JSON.stringify({slug: item.slug, media_id: p.id, permalink: m.permalink || null, posted_at: new Date().toISOString(), scheduled_for: item.at}, null, 2) + '\n');
     log(`5/5 ✓ PUBLISHED ${m.permalink || p.id}`);
-    try { execFileSync('gh', ['release', 'delete', item.release, '--yes', '--cleanup-tag'], {stdio: 'inherit'}); } catch {}
+    try { execFileSync('git', ['push', 'origin', '--delete', item.branch], {stdio: 'inherit'}); } catch {}
   } finally {
     if (cover) await graph('DELETE', cover.photoId).catch(() => {});
   }

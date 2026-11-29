@@ -1,0 +1,6 @@
+{
+  "slug": "62-tactical-tornado",
+  "at": "2026-11-30T20:00:00+06:00",
+  "caption": "Team-এর সবচেয়ে fast coder, সবার আগে ship করে। কিন্তু তার code ঠিক করতে বাকিদের সপ্তাহ চলে যায়।\n\nবইয়ে এর নাম tactical tornado। প্রতিটা shortcut ছোট, কিন্তু complexity জমতে জমতে পুরো team slow হয়ে যায়। Fix: strategic programming, total সময়ের 10 থেকে 20 percent ভালো design আর clean code-এ invest।\n\nA Philosophy of Software Design, Ep 1/3.\n\nতোমার team-এ কি একজন tactical tornado আছে? Comment-এ জানাও।\n\n#SoftwareDesign #CleanCode #TechnicalDebt #Programming #BanglaTech",
+  "branch": "media/62-tactical-tornado"
+}
